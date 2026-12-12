@@ -61,7 +61,7 @@ func TestAIPCModelPolicySurvivesPersistenceAndNormalization(t *testing.T) {
 
 func TestCodexManifestDenialsWithoutSelection(t *testing.T) {
 	body := []byte(`{"models":[{"slug":"gpt-6","display_name":"Keep metadata"},{"slug":"blocked-model"}]}`)
-	filtered, changed, err := mergeConfiguredCodexModelsManifest(body, []string{"blocked-alias"}, nil, false, []string{"blocked-*"})
+	filtered, changed, err := mergeConfiguredCodexModelsManifest(body, []string{"blocked-alias"}, nil, false, false, []string{"blocked-*"})
 	require.NoError(t, err)
 	require.True(t, changed)
 	require.JSONEq(t, `{"models":[{"slug":"gpt-6","display_name":"Keep metadata"}]}`, string(filtered))

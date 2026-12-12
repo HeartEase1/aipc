@@ -61,6 +61,11 @@
           </div>
         </template>
 
+        <template #cell-username="{ row }">
+          <span v-if="row.user?.username?.trim()" class="text-sm text-gray-900 dark:text-white">{{ row.user.username.trim() }}</span>
+          <span v-else class="text-sm text-gray-400 dark:text-gray-500">-</span>
+        </template>
+
         <template #cell-api_key="{ row }">
           <span class="text-sm text-gray-900 dark:text-white">{{ row.api_key?.name || '-' }}</span>
         </template>
@@ -85,6 +90,14 @@
               </div>
               <div class="break-all text-gray-500 dark:text-gray-400">
                 <span class="mr-0.5">↳</span>{{ row.upstream_model }}
+              </div>
+            </div>
+            <div v-else-if="row.response_model && row.response_model !== row.model" class="space-y-0.5">
+              <div class="break-all font-medium text-gray-900 dark:text-white">
+                {{ row.model }}
+              </div>
+              <div class="break-all text-gray-500 dark:text-gray-400" :title="t('usage.responseModel')">
+                <span class="mr-0.5">↳</span>{{ row.response_model }}
               </div>
             </div>
             <span v-else class="font-medium text-gray-900 dark:text-white">{{ row.model }}</span>
@@ -574,11 +587,12 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, ref } from 'vue'
+import { computed, nextTick, ref, type Ref } from 'vue'
 import OutputRate from './OutputRate.vue'
 import { useI18n } from 'vue-i18n'
 import { useAppStore } from '@/stores/app'
 import { formatDateTime, formatReasoningEffort, reasoningEffortValuesEqual } from '@/utils/format'
+import { getTooltipPosition } from '@/utils/floatingPanel'
 import { formatCacheTokens, formatMultiplier } from '@/utils/formatters'
 import { calculateCacheHitRate } from '@/utils/cacheHitRate'
 import { formatTokenPricePerMillion } from '@/utils/usagePricing'
@@ -793,32 +807,34 @@ const formatDuration = (ms: number | null | undefined): string => {
   return `${Math.floor(totalSec / 3600)}h ${Math.floor((totalSec % 3600) / 60)}m`
 }
 
-// Cost tooltip functions
-const positionTooltip = (anchor: DOMRect, element: HTMLElement) => {
-  const bounds = element.getBoundingClientRect()
-  const margin = 8
-  const right = anchor.right + margin
-  const left = right + bounds.width <= window.innerWidth - margin
-    ? right
-    : anchor.left - bounds.width - margin
-  return {
-    x: Math.max(margin, Math.min(left, window.innerWidth - bounds.width - margin)),
-    y: Math.max(margin, Math.min(
-      anchor.top + anchor.height / 2 - bounds.height / 2,
-      window.innerHeight - bounds.height - margin
-    ))
-  }
+// 浮层默认放在图标右侧，放不下时翻到左侧或贴视口边缘（见 getTooltipPosition）
+const placeTooltip = async (
+  rect: DOMRect,
+  tipEl: Ref<HTMLElement | null>,
+  position: Ref<{ x: number; y: number }>
+) => {
+  // 先放在左上角渲染，测量时宽度不受右侧剩余空间挤压
+  position.value = { x: 0, y: 0 }
+  await nextTick()
+  if (!tipEl.value) return
+  const { width, height } = tipEl.value.getBoundingClientRect()
+  const { left, top } = getTooltipPosition(
+    rect,
+    { width, height },
+    document.documentElement.clientWidth || window.innerWidth,
+    window.innerHeight,
+    'right'
+  )
+  position.value = { x: left, y: top }
 }
 
+// Cost tooltip functions
 const showTooltip = async (event: MouseEvent, row: AdminUsageLog) => {
   const target = event.currentTarget as HTMLElement
   const rect = target.getBoundingClientRect()
   tooltipData.value = row
   tooltipVisible.value = true
-  await nextTick()
-  if (tooltipVisible.value && costTooltipElement.value) {
-    tooltipPosition.value = positionTooltip(rect, costTooltipElement.value)
-  }
+  await placeTooltip(rect, costTooltipElement, tooltipPosition)
 }
 
 const hideTooltip = () => {
@@ -832,10 +848,7 @@ const showTokenTooltip = async (event: MouseEvent, row: AdminUsageLog) => {
   const rect = target.getBoundingClientRect()
   tokenTooltipData.value = row
   tokenTooltipVisible.value = true
-  await nextTick()
-  if (tokenTooltipVisible.value && tokenTooltipElement.value) {
-    tokenTooltipPosition.value = positionTooltip(rect, tokenTooltipElement.value)
-  }
+  await placeTooltip(rect, tokenTooltipElement, tokenTooltipPosition)
 }
 
 const hideTokenTooltip = () => {
