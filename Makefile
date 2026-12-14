@@ -9,6 +9,8 @@ FRONTEND_CRITICAL_VITEST := \
 	src/components/account/__tests__/CreateAccountModal.spec.ts \
 	src/components/account/__tests__/EditAccountModal.spec.ts \
 	src/components/account/__tests__/BulkEditAccountModal.spec.ts \
+	src/components/account/__tests__/openaiServiceTierBilling.spec.ts \
+	src/components/keys/__tests__/UseKeyModal.spec.ts \
 	src/composables/__tests__/useModelWhitelist.spec.ts \
 	src/components/account/__tests__/OpenAIReferralCell.spec.ts \
 	src/components/account/__tests__/OpenAIReferralCell.transport.spec.ts \
