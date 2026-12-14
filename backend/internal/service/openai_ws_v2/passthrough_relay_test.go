@@ -948,6 +948,7 @@ func TestRelay_BeforeWriteClientTracksDownstreamPerTurn(t *testing.T) {
 	defer cancel()
 
 	wroteStates := make(chan bool, 3)
+	secondTurnStarted := make(chan struct{})
 	done := make(chan *RelayExit, 1)
 	stopErr := errors.New("stop after second-turn error")
 	go func() {
@@ -956,13 +957,23 @@ func TestRelay_BeforeWriteClientTracksDownstreamPerTurn(t *testing.T) {
 			clientConn,
 			upstreamConn,
 			[]byte(`{"type":"response.create","model":"gpt-5.3-codex","input":[]}`),
-			RelayOptions{BeforeWriteClient: func(_ coderws.MessageType, payload []byte, wroteDownstream bool) error {
-				wroteStates <- wroteDownstream
-				if strings.Contains(string(payload), `"type":"error"`) {
-					return stopErr
-				}
-				return nil
-			}},
+			RelayOptions{
+				BeforeWriteClient: func(_ coderws.MessageType, payload []byte, wroteDownstream bool) error {
+					wroteStates <- wroteDownstream
+					if strings.Contains(string(payload), `"type":"error"`) {
+						return stopErr
+					}
+					return nil
+				},
+				AfterClientWrite: func(_ coderws.MessageType, _ []byte, _ error) {
+					// The client can issue the next request as soon as it receives the
+					// terminal frame, before this callback has returned.
+					select {
+					case <-secondTurnStarted:
+					case <-ctx.Done():
+					}
+				},
+			},
 		)
 		done <- relayExit
 	}()
@@ -972,7 +983,6 @@ func TestRelay_BeforeWriteClientTracksDownstreamPerTurn(t *testing.T) {
 		msgType: coderws.MessageText,
 		payload: []byte(`{"type":"response.completed","response":{"id":"resp_first","usage":{"input_tokens":1,"output_tokens":1}}}`),
 	}
-	require.False(t, <-wroteStates)
 	require.Eventually(t, func() bool { return len(clientConn.Writes()) == 1 }, time.Second, time.Millisecond)
 
 	clientConn.readCh <- passthroughTestFrame{
@@ -980,16 +990,19 @@ func TestRelay_BeforeWriteClientTracksDownstreamPerTurn(t *testing.T) {
 		payload: []byte(`{"type":"response.create","model":"gpt-5.3-codex","input":[]}`),
 	}
 	require.Eventually(t, func() bool { return len(upstreamConn.Writes()) == 2 }, time.Second, time.Millisecond)
+	close(secondTurnStarted)
 	upstreamConn.readCh <- passthroughTestFrame{
 		msgType: coderws.MessageText,
 		payload: []byte(`{"type":"error","error":{"type":"usage_limit_reached"}}`),
 	}
-	require.False(t, <-wroteStates, "the next turn must not inherit the first turn's downstream write")
 
 	select {
 	case relayExit := <-done:
 		require.NotNil(t, relayExit)
 		require.ErrorIs(t, relayExit.Err, stopErr)
+		require.Len(t, wroteStates, 2)
+		require.False(t, <-wroteStates)
+		require.False(t, <-wroteStates, "the next turn must not inherit the first turn's downstream write")
 		require.True(t, relayExit.WroteDownstream, "connection-wide diagnostics must retain prior output")
 	case <-time.After(time.Second):
 		t.Fatal("relay did not stop after the rejected second-turn event")
