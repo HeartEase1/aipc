@@ -13,11 +13,16 @@ import (
 	"github.com/tidwall/gjson"
 )
 
+const (
+	pelicanResponsesStream = "data: {\"type\":\"response.output_text.delta\",\"delta\":\"pelican result\"}\n\ndata: {\"type\":\"response.completed\"}\n\n"
+	pelicanChatStream      = "data: {\"choices\":[{\"delta\":{\"content\":\"pelican result\"}}]}\n\ndata: [DONE]\n\n"
+)
+
 func TestPelicanForwardingUsesSelectedSettings(t *testing.T) {
 	for _, tc := range []struct{ name, platform, protocol, model, effort, response, promptPath, effortPath string }{
-		{"responses", PlatformOpenAI, "responses", "gpt-6-astra", "max", "data: {\"type\":\"response.completed\"}\n\n", "input.0.content.0.text", "reasoning.effort"},
-		{"chat", PlatformDeepseek, "chat_completions", "deepseek-v4-flash", "high", "data: [DONE]\n\n", "messages.0.content", "reasoning_effort"},
-		{"adaptive single request", PlatformDeepseek, "adaptive", "deepseek-v4-flash", "high", "data: [DONE]\n\n", "messages.0.content", "reasoning_effort"},
+		{"responses", PlatformOpenAI, "responses", "gpt-6-astra", "max", pelicanResponsesStream, "input.0.content.0.text", "reasoning.effort"},
+		{"chat", PlatformDeepseek, "chat_completions", "deepseek-v4-flash", "high", pelicanChatStream, "messages.0.content", "reasoning_effort"},
+		{"adaptive single request", PlatformDeepseek, "adaptive", "deepseek-v4-flash", "high", pelicanChatStream, "messages.0.content", "reasoning_effort"},
 		{"anthropic", PlatformAnthropic, "anthropic", "claude-opus-4-6", "max", "data: {\"type\":\"message_stop\"}\n\n", "messages.0.content.0.text", "output_config.effort"},
 		{"gemini", PlatformGemini, "", "gemini-3-flash-preview", "high", "data: [DONE]\n\n", "contents.0.parts.0.text", "generationConfig.thinkingConfig.thinkingLevel"},
 	} {
@@ -32,6 +37,9 @@ func TestPelicanForwardingUsesSelectedSettings(t *testing.T) {
 				},
 			}}
 			require.NoError(t, svc.TestPelicanAccountConnection(c, 1, tc.model, "draw a pelican HTML", tc.effort), rec.Body.String())
+			if tc.response == pelicanResponsesStream || tc.response == pelicanChatStream {
+				require.Contains(t, rec.Body.String(), "pelican result")
+			}
 			require.Len(t, upstream.requests, 1)
 			body, err := io.ReadAll(upstream.requests[0].Body)
 			require.NoError(t, err)
@@ -68,7 +76,7 @@ func TestPelicanPromptLimit(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			account := &Account{ID: 1, Platform: PlatformOpenAI, Type: AccountTypeAPIKey, Credentials: map[string]any{"api_key": "test-key", "api_protocol": "responses"}}
-			upstream := &queuedHTTPUpstream{responses: []*http.Response{newJSONResponse(200, "data: {\"type\":\"response.completed\"}\n\n")}}
+			upstream := &queuedHTTPUpstream{responses: []*http.Response{newJSONResponse(200, pelicanResponsesStream)}}
 			svc := &AccountTestService{accountRepo: &mockAccountRepoForGemini{accountsByID: map[int64]*Account{1: account}}, httpUpstream: upstream, cfg: &config.Config{}}
 			c, rec := newTestContext()
 			err := svc.TestPelicanAccountConnection(c, 1, "gpt-6-astra", tc.prompt, "")
