@@ -83,7 +83,7 @@ func TestAPIKeyFastModeRelayBillingWithGroupLongContextExemption(t *testing.T) {
 			outbound := gjson.GetBytes(body, "service_tier").String()
 			tier := ResolveOpenAIServiceTierBilling(account, outbound, "default")
 			cost, err := gateway.calculateOpenAIRecordUsageTokenCost(ctx, key, model, 0.5, time.Now(),
-				UsageTokens{InputTokens: 272001}, tier.Billing, "high", nil, false)
+				UsageTokens{InputTokens: 272001}, 0, false, tier.Billing, "high", nil, false)
 			require.NoError(t, err)
 			require.False(t, cost.LongContextBillingApplied)
 			require.InDelta(t, 272001*tc.inputPerM/1e6*0.5, cost.ActualCost, 1e-12)

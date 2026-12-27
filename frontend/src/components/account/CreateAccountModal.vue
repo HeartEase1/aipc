@@ -5671,13 +5671,13 @@ watch(
 watch(
   [accountCategory, () => form.platform],
   ([category, platform]) => {
-    if (platform === 'openai' && category !== 'oauth-based' && category !== 'apikey') {
-      codexCLIOnlyEnabled.value = false
-      codexCLIOnlyAppServerEnabled.value = false
-      codexRequestCompressionEnabled.value = false
+    if (platform === 'openai') {
+      if (category !== 'oauth-based' && category !== 'apikey') {
+        codexCLIOnlyEnabled.value = false
+        codexCLIOnlyAppServerEnabled.value = false
+        codexRequestCompressionEnabled.value = false
+      }
       codexVideoReadBridgeMode.value = category === 'apikey' ? 'disabled' : 'inherit'
-    } else if (platform === 'openai' && category === 'oauth-based') {
-      codexVideoReadBridgeMode.value = 'inherit'
     }
     if (platform !== 'openai' || category !== 'apikey') {
       openAIIgnoreDefaultServiceTierDowngradeEnabled.value = false

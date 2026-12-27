@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/config"
 	"github.com/stretchr/testify/require"
@@ -36,7 +37,9 @@ func TestGeminiNativeGroundingBilling(t *testing.T) {
 		bufferUpstream bool
 		price          *float64
 		wantSearch     float64
+		discount       bool
 	}{
+		{name: "token_campaign", model: model, response: grounded, price: testPtrFloat64(pricePerThousand), wantSearch: queryCost, discount: true},
 		{name: "json", model: model, response: grounded, price: testPtrFloat64(pricePerThousand), wantSearch: queryCost},
 		{name: "sse", model: model, response: last, earlyFrame: first, stream: true, price: testPtrFloat64(pricePerThousand), wantSearch: queryCost},
 		{name: "buffered_sse", model: model, response: last, earlyFrame: first, bufferUpstream: true, price: testPtrFloat64(pricePerThousand), wantSearch: queryCost},
@@ -99,12 +102,23 @@ func TestGeminiNativeGroundingBilling(t *testing.T) {
 			users := &openAIRecordUsageUserRepoStub{}
 			gateway := newGatewayRecordUsageServiceForTest(logs, users, &openAIRecordUsageSubRepoStub{})
 			gateway.resolver = NewModelPricingResolver(nil, gateway.billingService)
+			var wantDiscount float64
+			if tc.discount {
+				now := time.Now()
+				start, end := now.Add(-time.Hour), now.Add(time.Hour)
+				previous := defaultDiscountCampaignService.Swap(&DiscountCampaignService{
+					campaigns: []runtimeDiscountCampaign{{id: 9, scheduleType: DiscountScheduleOneTime, location: time.UTC, startsAt: &start, endsAt: &end, factor: 0.8}},
+				})
+				t.Cleanup(func() { defaultDiscountCampaignService.Store(previous) })
+				wantDiscount = tokens * groupRate * 0.2
+			}
 			require.NoError(t, gateway.RecordUsage(context.Background(), &RecordUsageInput{
 				Result: result, APIKey: apiKey, User: &User{ID: 20}, Account: account,
 			}))
 			require.NotNil(t, logs.lastLog)
 			require.InDelta(t, tokens+tc.wantSearch, logs.lastLog.TotalCost, 1e-12)
-			require.InDelta(t, (tokens+tc.wantSearch)*groupRate, logs.lastLog.ActualCost, 1e-12)
+			require.InDelta(t, wantDiscount, logs.lastLog.DiscountAmount, 1e-12)
+			require.InDelta(t, (tokens+tc.wantSearch)*groupRate-wantDiscount, logs.lastLog.ActualCost, 1e-12)
 			require.InDelta(t, logs.lastLog.ActualCost, users.lastAmount, 1e-12)
 		})
 	}

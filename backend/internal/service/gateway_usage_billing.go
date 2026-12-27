@@ -957,7 +957,10 @@ func (s *GatewayService) recordUsageCore(ctx context.Context, input *recordUsage
 
 	// 判断计费方式：订阅模式 vs 余额模式
 	// Search is an additive per-call charge, outside token marketing campaigns.
-	fixedCost := s.billingService.CalculateSearchCost(result.SearchCount, groupSearchPricePer1kFromAPIKey(apiKey), multiplier).ActualCost
+	var fixedCost float64
+	if cost != nil {
+		fixedCost = cost.searchActualCost
+	}
 	discountResolution := applyTokenMarketingDiscount(apiKey.Group, user.ID, pricingAt, multiplier, cost, fixedCost)
 	if discountResolution != nil {
 		multiplier = discountResolution.EffectiveRateMultiplier
@@ -1251,6 +1254,7 @@ func (s *GatewayService) calculateRecordUsageCost(
 			}
 			tokenCost.TotalCost += searchCost.TotalCost
 			tokenCost.ActualCost += searchCost.ActualCost
+			tokenCost.searchActualCost = searchCost.ActualCost
 		}
 	}
 	// 显式缓存存储费同为叠加 surcharge，与 token 费用使用同一计费模型与倍率。
